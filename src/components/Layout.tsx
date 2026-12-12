@@ -29,7 +29,7 @@ export function Layout({ route, children }: { route: string[]; children: ReactNo
 
   return (
     <div className="app">
-      <a href="#main" className="skip-link">تخطَّ إلى المحتوى</a>
+      <button type="button" className="skip-link" onClick={() => document.getElementById('main')?.focus()}>تخطَّ إلى المحتوى</button>
       <header className="topbar">
         <button className="icon-btn only-mobile" aria-label="القائمة" aria-expanded={open} onClick={() => setOpen(!open)}>
           <Icon name={open ? 'close' : 'menu'} />

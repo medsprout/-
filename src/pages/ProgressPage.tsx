@@ -12,6 +12,8 @@ export function ProgressPage() {
   const p = useProgress();
   const fileRef = useRef<HTMLInputElement>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  const [panel, setPanel] = useState<'export' | 'import' | 'reset' | null>(null);
+  const [paste, setPaste] = useState('');
   const done = allLessons.filter((l) => p.completed[l.id]).length;
   const acc = lessonAccuracy(p);
   const answered = Object.values(p.questions);
@@ -37,23 +39,24 @@ export function ProgressPage() {
   // Last 10 scores for the trend chart.
   const trend = p.quizzes.slice(-10).map((q) => pct(q.score, q.total));
 
-  function doExport() {
-    const blob = new Blob([actions.exportData()], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = 'bio5-progress.json';
-    a.click();
-    URL.revokeObjectURL(a.href);
+  async function doCopy() {
+    try {
+      await navigator.clipboard.writeText(actions.exportData());
+      setMsg('تم نسخ بيانات التقدم. الصقها في جهاز آخر عبر "استيراد".');
+    } catch {
+      setPanel('export');
+      setMsg('تعذّر النسخ التلقائي، انسخ النص من المربع يدوياً.');
+    }
   }
-  function doImport(file: File) {
-    file.text().then((t) => {
-      try {
-        actions.importData(t);
-        setMsg('تم استيراد التقدم بنجاح.');
-      } catch {
-        setMsg('الملف غير صالح.');
-      }
-    });
+  function applyImport(text: string) {
+    try {
+      actions.importData(text);
+      setMsg('تم استيراد التقدم بنجاح.');
+      setPanel(null);
+      setPaste('');
+    } catch {
+      setMsg('البيانات غير صالحة. تأكد من نسخها كاملة.');
+    }
   }
 
   return (
@@ -178,23 +181,35 @@ export function ProgressPage() {
 
       <section className="card data-card">
         <h2 className="card-title">إدارة البيانات</h2>
-        <p className="muted small">انقل تقدمك إلى جهاز آخر عبر التصدير ثم الاستيراد.</p>
+        <p className="muted small">انقل تقدمك إلى جهاز آخر: انسخ البيانات هنا ثم الصقها في "استيراد" على الجهاز الآخر.</p>
         <div className="row gap wrap">
-          <button className="btn btn-outline" onClick={doExport}><Icon name="download" size={18} /> تصدير التقدم</button>
-          <button className="btn btn-outline" onClick={() => fileRef.current?.click()}><Icon name="upload" size={18} /> استيراد</button>
-          <input ref={fileRef} type="file" accept="application/json" hidden onChange={(e) => e.target.files?.[0] && doImport(e.target.files[0])} />
-          <button
-            className="btn btn-danger-ghost"
-            onClick={() => {
-              if (confirm('هل أنت متأكد من حذف كل التقدم؟ لا يمكن التراجع.')) {
-                actions.reset();
-                setMsg('تم تصفير التقدم.');
-              }
-            }}
-          >
-            <Icon name="trash" size={18} /> تصفير التقدم
-          </button>
+          <button className="btn btn-outline" onClick={doCopy}><Icon name="download" size={18} /> نسخ بيانات التقدم</button>
+          <button className="btn btn-outline" onClick={() => setPanel(panel === 'export' ? null : 'export')}><Icon name="eye" size={18} /> عرض البيانات</button>
+          <button className="btn btn-outline" onClick={() => setPanel(panel === 'import' ? null : 'import')}><Icon name="upload" size={18} /> استيراد</button>
+          <button className="btn btn-danger-ghost" onClick={() => setPanel('reset')}><Icon name="trash" size={18} /> تصفير التقدم</button>
         </div>
+        {panel === 'export' && (
+          <textarea className="data-box" readOnly value={actions.exportData()} onFocus={(e) => e.target.select()} aria-label="بيانات التقدم" />
+        )}
+        {panel === 'import' && (
+          <div className="stack">
+            <textarea className="data-box" value={paste} onChange={(e) => setPaste(e.target.value)} placeholder="الصق بيانات التقدم هنا…" aria-label="لصق بيانات التقدم" />
+            <div className="row gap wrap">
+              <button className="btn btn-primary" disabled={!paste.trim()} onClick={() => applyImport(paste)}>تطبيق</button>
+              <button className="btn btn-ghost" onClick={() => fileRef.current?.click()}>أو اختر ملفاً</button>
+              <input ref={fileRef} type="file" accept="application/json,.json,.txt" hidden onChange={(e) => e.target.files?.[0]?.text().then(applyImport)} />
+            </div>
+          </div>
+        )}
+        {panel === 'reset' && (
+          <div className="confirm-box" role="alertdialog" aria-label="تأكيد التصفير">
+            <p><strong>هل أنت متأكد؟</strong> سيُحذف كل تقدمك ولا يمكن التراجع.</p>
+            <div className="row gap">
+              <button className="btn btn-danger" onClick={() => { actions.reset(); setPanel(null); setMsg('تم تصفير التقدم.'); }}>نعم، احذف التقدم</button>
+              <button className="btn btn-ghost" onClick={() => setPanel(null)}>إلغاء</button>
+            </div>
+          </div>
+        )}
         {msg && <p className="small" role="status">{msg}</p>}
       </section>
     </div>
