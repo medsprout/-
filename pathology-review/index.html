@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pathology Review</title>
+<meta name="claude:search" content="An interactive exam-review app for three pathology lectures on carcinogenesis, the molecular basis of cancer, and tumor staging, grading and diagnosis. The learner reads short explanations in Arabic with English medical terms, answers one multiple-choice question at a time, reviews key points, and tracks progress per lecture. It looks like a study dashboard in deep purple and pink, like H&E stained slides, similar to a flashcard or quiz trainer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#110b24);--ink:light-dark(#1b1530,#efeaff);--mute:light-dark(#5d5675,#b3abcc);
+--hx:#2e1f63;--hx2:light-dark(#4a3896,#9f8cf0);--eo:light-dark(#fbe3ed,#3a1d33);--eo2:light-dark(#f2b6cd,#7a3a63);
+--acc:light-dark(#c8175f,#ff5f9e);--card:light-dark(#ffffff,#1b1436);--line:light-dark(#e5ddf2,#342a58);
+--soft:light-dark(#f5f1fb,#1f1840);--ok:light-dark(#11795a,#4fd6a6);--okb:light-dark(#e3f6ef,#10372b);--bad:light-dark(#b3261e,#ff8a80);--badb:light-dark(#fdecea,#3d1614)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.75 "IBM Plex Sans Arabic",system-ui,sans-serif;overflow-x:clip}
+button{font:inherit;cursor:pointer}
+button:focus-visible,label:focus-within{outline:3px solid var(--acc);outline-offset:2px}
+.scroll{overflow-x:auto}
+header{background:var(--hx);color:#fff}
+.wrap{max-width:1040px;margin:0 auto;padding:0 16px}
+.top{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 0}
+.brand{font-weight:700;font-size:20px;direction:ltr;margin-inline-end:auto;background:none;border:0;color:#fff;padding:6px 0}
+.brand i{font-style:normal;color:#ff9cc4}
+.nav{display:flex;gap:8px;flex-wrap:wrap}
+.nb{background:rgba(255,255,255,.1);color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:10px;min-height:44px;padding:6px 14px}
+.nb[aria-current=true]{background:#fff;color:var(--hx);border-color:#fff}
+.nb .c{display:inline-block;background:#ff5f9e;color:#fff;border-radius:99px;padding:0 8px;font-size:13px;margin-inline-start:6px}
+.hero{padding:22px 0 30px;display:grid;gap:18px;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);align-items:center}
+.hero h1{font-size:clamp(32px,6vw,50px);line-height:1.05;margin:0 0 6px;direction:ltr;text-align:right}
+.hero p{margin:0;color:#ddd5ff}
+.big{font-size:clamp(44px,9vw,72px);font-weight:700;line-height:1;direction:ltr;text-align:right}
+.bar{height:14px;border-radius:99px;background:rgba(127,110,190,.25);overflow:hidden;direction:ltr}
+.bar>span{display:block;height:100%;background:var(--acc);border-radius:99px;transition:width .5s}
+header .bar{background:rgba(255,255,255,.18)}header .bar>span{background:#ff7fb2}
+.txtbar{font-family:ui-monospace,monospace;direction:ltr;text-align:right;font-size:15px;letter-spacing:1px;margin:8px 0 0;color:#ffd1e4}
+.nums{display:flex;gap:18px;flex-wrap:wrap;margin-top:12px;font-size:15px;color:#e8e2ff}
+.nums b{color:#fff;font-size:20px}
+.cta{background:var(--acc);color:#fff;border:0;border-radius:12px;min-height:50px;padding:10px 22px;font-weight:700;font-size:17px}
+header .cta{background:#ff5f9e}
+.cta:disabled{opacity:.45;cursor:not-allowed}
+.ghost{background:var(--soft);color:var(--ink);border:1px solid var(--line);border-radius:12px;min-height:46px;padding:8px 18px;font-weight:600}
+.ghost:disabled{opacity:.4;cursor:not-allowed}
+main{padding:22px 0 60px}
+h2{font-size:26px;line-height:1.2;margin:0 0 12px}
+h3{font-size:19px;margin:20px 0 8px}
+.cards{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+.lc{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;text-align:start;color:var(--ink);display:flex;flex-direction:column;gap:8px}
+.lc:hover{border-color:var(--hx2)}
+.lc .n{font-size:14px;color:var(--acc);font-weight:700;direction:ltr;text-align:right}
+.lc .tt{font-size:20px;font-weight:700;direction:ltr;text-align:right;line-height:1.3}
+.lc .m{font-size:14px;color:var(--mute)}
+.strip{background:var(--eo);border-radius:14px;padding:12px 16px;display:grid;gap:8px;margin-bottom:18px}
+.strip .row{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-weight:600}
+.strip .en{direction:ltr}
+.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.step{font-size:13px;text-align:center;padding:6px 4px;border-radius:8px;background:var(--card);border:1px solid var(--line);color:var(--mute);line-height:1.3}
+.step.on{background:var(--hx);color:#fff;border-color:var(--hx)}
+.step.done{color:var(--ok);border-color:var(--ok)}
+.gl{display:grid;gap:8px;list-style:none;padding:0;margin:0}
+.gi{display:flex;align-items:center;gap:12px;width:100%;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;color:var(--ink);text-align:start;min-height:56px}
+.gi:disabled{opacity:.55;cursor:not-allowed}
+.gi .k{font-weight:700;color:var(--hx2);width:2em;flex:none;text-align:center}
+.gi .tt{flex:1;direction:ltr;text-align:right;font-weight:600}
+.badge{font-size:13px;border-radius:99px;padding:2px 10px;flex:none;direction:ltr;border:1px solid var(--line);color:var(--mute)}
+.badge.p{background:var(--eo);color:var(--acc);border-color:var(--eo2)}
+.badge.d{background:var(--okb);color:var(--ok);border-color:transparent}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px}
+.ex p{margin:6px 0}
+.ex b,.sum b{color:var(--hx2)}
+.ex ul,.sum ul{margin:6px 0;padding-inline-start:22px}
+.ex li{margin:3px 0}
+table{border-collapse:collapse;width:100%;margin:10px 0;font-size:15px}
+th,td{border:1px solid var(--line);padding:7px 9px;text-align:start;vertical-align:top}
+th{background:var(--soft)}
+td[dir=ltr],th[dir=ltr]{text-align:left}
+.key{background:var(--eo);border-inline-start:4px solid var(--acc);border-radius:10px;padding:10px 14px;margin:14px 0}
+.key strong{color:var(--acc)}
+.q{font-size:18px;font-weight:600;margin:4px 0 14px;direction:ltr;text-align:left;line-height:1.5}
+.opts{display:grid;gap:8px;direction:ltr}
+.opt{display:flex;gap:10px;align-items:flex-start;border:2px solid var(--line);border-radius:12px;padding:11px 13px;cursor:pointer;background:var(--card);min-height:48px;text-align:left}
+.opt input{margin-top:5px;accent-color:var(--acc);width:18px;height:18px;flex:none}
+.opt.sel{border-color:var(--hx2);background:var(--soft)}
+.opt.ok{border-color:var(--ok);background:var(--okb)}
+.opt.bad{border-color:var(--bad);background:var(--badb)}
+.opt.lock{cursor:default}
+.fb{margin-top:14px;border-radius:12px;padding:12px 14px}
+.fb.ok{background:var(--okb)}.fb.bad{background:var(--badb)}
+.fb .h{font-weight:700}.fb.ok .h{color:var(--ok)}.fb.bad .h{color:var(--bad)}
+.acts{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px;align-items:center}
+.foot{display:flex;justify-content:space-between;gap:10px;margin-top:18px;flex-wrap:wrap}
+.score{display:flex;gap:14px;flex-wrap:wrap;font-size:14px;color:var(--mute);margin-top:10px}
+.score b{color:var(--ink)}
+.done-card{text-align:center;padding:26px 18px}
+.done-card .big{color:var(--acc);text-align:center}
+.lbars{display:grid;gap:10px;margin:16px 0;text-align:start}
+.lbars .lb{display:grid;grid-template-columns:7.5em minmax(0,1fr) 3.5em;gap:10px;align-items:center;font-size:14px}
+.lbars .lb span:first-child{direction:ltr;text-align:right;font-weight:600}
+.lbars .lb span:last-child{direction:ltr}
+.status{font-size:13px;color:var(--mute);margin-top:30px;border-top:1px solid var(--line);padding-top:12px}
+.empty{color:var(--mute);padding:20px 0}
+.mini{font-size:14px;color:var(--mute)}
+.ltr{direction:ltr;unicode-bidi:isolate}
+@media(max-width:720px){.hero{grid-template-columns:minmax(0,1fr)}.steps .step{font-size:12px}}
+@media(prefers-reduced-motion:reduce){.bar>span{transition:none}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+ <div class="top">
+  <button class="brand" id="home">Pathology <i>Review</i></button>
+  <nav class="nav">
+   <button class="nb" id="nDash">Dashboard</button>
+   <button class="nb" id="nMis">Review Mistakes<span class="c" id="misC">0</span></button>
+  </nav>
+ </div>
+ <div id="heroBox"></div>
+</div></header>
+<main><div class="wrap" id="app"><p class="empty">جاري التحميل…</p></div></main>
+<script>
+{
+const LEC=[
+ {id:13,t:'Carcinogenesis',ar:'المحاضرة 13 — أسباب السرطان، الفيروسات، الـ Oncogenes والـ Hallmarks'},
+ {id:14,t:'Molecular Basis of Cancer',ar:'المحاضرة 14 — Tumor suppressors، الـ Apoptosis، الـ Telomeres، الـ Metastasis والـ DNA repair'},
+ {id:15,t:'Staging, Grading & Diagnosis',ar:'المحاضرة 15 — Grading/TNM، الـ Paraneoplastic، الـ Biopsy والتشخيص المختبري'}
+];
+const STG=['الشرح','الاختبار','التثبيت','الانتقال'];
+
+const G=[
+/* ================= LECTURE 13 ================= */
+{id:'13-1',L:13,t:'Chemical carcinogens',
+ex:`<p>الـ <b>carcinogenic agents</b> تسوي <b>genetic damage</b>، وهذا هو جوهر الـ carcinogenesis. عدنا <b>3 أصناف</b>: ① <b>Chemicals</b> ② <b>Radiant energy</b> ③ <b>Microbial agents</b>.</p>
+<h3>Direct vs Indirect</h3>
+<div class="scroll"><table><tr><th></th><th>Direct-acting</th><th>Indirect-acting</th></tr>
+<tr><td>يحتاج metabolic conversion؟</td><td>لا</td><td>نعم، يتحول إلى <b>ultimate carcinogen</b></td></tr>
+<tr><td>قوته</td><td>بشكل عام <b>weak</b></td><td>—</td></tr>
+<tr><td>أهم شي</td><td>بعضها أدوية chemo (<b>alkylating agents</b>) عالجت سرطانات مثل <b>Hodgkin lymphoma</b>، بس ممكن تسبب <b>second cancer — غالباً leukemia</b></td><td>الأمثلة بالجدول الجاي</td></tr></table></div>
+<h3>أمثلة الـ Indirect-acting</h3>
+<div class="scroll"><table><tr><th>المادة</th><th>المصدر</th><th>السرطان</th></tr>
+<tr><td><b>Polycyclic hydrocarbons</b> (مثل <b>benzopyrene</b>)</td><td>احتراق التبغ بحرارة عالية + شوي الشحوم الحيوانية (broiling meats)</td><td><b>Lung cancer</b> عند المدخنين</td></tr>
+<tr><td><b>Aromatic amines & azo dyes</b> — <b>β-naphthylamine</b></td><td>عمّال <b>aniline dye</b> و<b>rubber</b></td><td><b>Bladder cancer</b> (زيادة <b>50 مرة</b>)</td></tr>
+<tr><td><b>Aflatoxin B1</b> (مادة طبيعية)</td><td>فطر <b>Aspergillus</b> على الحبوب والمكسرات المخزونة غلط</td><td><b>Hepatocellular carcinoma</b> (أفريقيا والشرق الأقصى)</td></tr>
+<tr><td><b>Vinyl chloride, arsenic, nickel, chromium, insecticides</b></td><td>بيئة العمل والبيت</td><td>Potential carcinogens</td></tr>
+<tr><td><b>Nitrites</b> (مواد حافظة للأكل)</td><td>تسوي nitrosylation للـ amines ← تتكون <b>nitrosamines</b></td><td>Suspected carcinogenic</td></tr></table></div>`,
+q:[{s:'Direct-acting chemical carcinogens are characterized by:',o:['Requiring metabolic conversion to an ultimate carcinogen','Being generally weak and needing no metabolic conversion','Including aflatoxin B1 and benzopyrene','Being the most potent carcinogens known'],a:1,e:'الـ Direct-acting ما تحتاج metabolic conversion وهي بشكل عام weak. أما aflatoxin و benzopyrene فهي Indirect.'},
+ {s:'A worker in the aniline dye and rubber industry has a markedly increased risk (≈50-fold) of:',o:['Lung cancer','Hepatocellular carcinoma','Leukemia','Bladder cancer'],a:3,e:'الـ β-naphthylamine (aromatic amine) بصناعة aniline dye و rubber ← Bladder cancer بزيادة 50 مرة.'}],
+sum:`<ul><li><b>Direct</b> = weak + بدون تحويل + alkylating agents ← ممكن second cancer (<b>leukemia</b>)</li><li><b>Benzopyrene</b> ← Lung · <b>β-naphthylamine</b> ← Bladder · <b>Aflatoxin B1 (Aspergillus)</b> ← HCC</li><li><b>Nitrites</b> ← nitrosamines (suspected)</li></ul>`,
+x:{s:'Aflatoxin B1, linked to hepatocellular carcinoma, is produced by:',o:['High-temperature combustion of tobacco','Aspergillus growing on improperly stored grains and nuts','Nitrosylation of amines in preserved food','Broiling of animal fats'],a:1,e:'Aflatoxin B1 مادة طبيعية يطلعها فطر Aspergillus على الحبوب والمكسرات المخزونة بشكل غلط.'}},
+
+{id:'13-2',L:13,t:'Radiation + HTLV-1 + HPV',
+ex:`<h3>Radiation carcinogenesis</h3><ul>
+<li>الإشعاع بأي مصدر (<b>UV</b>، <b>x-rays</b>، <b>nuclear fission</b>، <b>radionuclides</b>) هو established carcinogen.</li>
+<li><b>Therapeutic irradiation of head & neck</b> ← <b>papillary thyroid cancer</b> بعد سنين.</li>
+<li>الـ <b>ionizing radiation</b> تأثيرها mutagenic: <b>chromosome breakage</b>، <b>translocations</b>، و<u>أقل</u> شي <b>point mutations</b>.</li>
+<li>الـ <b>UV</b> من الشمس ← skin cancers: <b>melanoma</b>، <b>SCC</b>، <b>BCC</b>.</li></ul>
+<h3>Viral oncogenesis</h3><p>بس فايروسات قليلة مرتبطة بسرطانات الإنسان.</p>
+<p><b>1) RNA virus — HTLV-1</b></p><ul>
+<li><b>الـ retrovirus الوحيد</b> اللي ثبت يسبب سرطان بالإنسان.</li>
+<li>يسبب <b>T-cell leukemia/lymphoma</b> — endemic بـ <b>Japan</b> و<b>Caribbean</b>.</li>
+<li>عنده tropism لـ <b>CD4+ T cells</b> (هي الهدف الرئيسي للتحول).</li></ul>
+<p><b>2) DNA virus — HPV</b></p>
+<div class="scroll"><table><tr><th>النوع</th><th>الـ Types</th></tr>
+<tr><td>Benign squamous papillomas (<b>warts</b>)</td><td dir="ltr">HPV 1, 2, 4, 7</td></tr>
+<tr><td><b>SCC of cervix & anogenital</b> (high-risk)</td><td dir="ltr"><b>HPV 16, 18</b></td></tr>
+<tr><td><b>Oropharyngeal carcinoma</b></td><td>على الأقل <b>20%</b> مرتبطة بـ HPV</td></tr>
+<tr><td><b>Genital warts</b> (low malignant potential, low-risk)</td><td dir="ltr"><b>HPV 6, 11</b></td></tr></table></div>
+<div class="key"><strong>احفظ:</strong> الـ oncogenic potential للـ HPV يرجع لمنتجات جينين early: <b>E6</b> و<b>E7</b>.</div>`,
+q:[{s:'Therapeutic irradiation of the head and neck may give rise years later to:',o:['Melanoma','Papillary thyroid cancer','Nasopharyngeal carcinoma','Basal cell carcinoma'],a:1,e:'حسب الملف: تشعيع الرأس والرقبة ← papillary thyroid cancer بعد سنين.'},
+ {s:'Which statement about HTLV-1 is correct?',o:['It is a DNA virus that targets B cells','It is the only retrovirus shown to cause cancer in humans and has tropism for CD4+ T cells','It is endemic in Africa and causes Burkitt lymphoma','Its oncogenic potential depends on E6 and E7'],a:1,e:'HTLV-1 = RNA retrovirus، الوحيد المثبت بالإنسان، CD4+ T cells، Japan & Caribbean. (E6/E7 للـ HPV، و Burkitt للـ EBV.)'}],
+sum:`<ul><li>Ionizing radiation ← breakage + translocations (point mutations <b>أقل</b>)</li><li>Head & neck irradiation ← <b>papillary thyroid</b></li><li><b>HTLV-1</b> ← retrovirus الوحيد ← T-cell leukemia/lymphoma ← <b>CD4+</b> ← Japan/Caribbean</li><li>HPV <b>16,18</b> = high risk (cervix) · <b>6,11</b> = genital warts · <b>1,2,4,7</b> = warts · <b>E6, E7</b></li></ul>`,
+x:{s:'Genital warts with low malignant potential are predominantly caused by:',o:['HPV 16 and 18','HPV 1, 2, 4 and 7','HPV 6 and 11','HTLV-1'],a:2,e:'Low-risk HPV 6 و 11 ← genital warts. أما 16 و 18 فهي high-risk للـ cervical SCC.'}},
+
+{id:'13-3',L:13,t:'EBV + H. pylori',
+ex:`<h3>Epstein-Barr Virus (EBV)</h3><ul>
+<li><b>Burkitt lymphoma</b></li><li><b>B-cell lymphomas</b> بالمرضى الـ immunosuppressed ومنهم <b>AIDS</b></li><li>Subset of <b>Hodgkin lymphoma</b></li><li>Subset of <b>nasopharyngeal carcinoma</b></li></ul>
+<div class="key"><strong>فخ:</strong> كلها <b>B-cell tumors</b> ما عدا <b>nasopharyngeal carcinoma</b>.</div>
+<p><b>Burkitt lymphoma:</b> endemic بأجزاء من <b>Africa</b> و sporadic بغيرها. بالمناطق الـ endemic، خلايا الورم <b>بكل المرضى</b> تحمل EBV genome.</p>
+<div class="scroll"><table><tr><th>جين EBV</th><th>شنو يسوي</th></tr>
+<tr><td><b>LMP-1</b></td><td>يشتغل كـ <b>oncogene</b>: يزيد B-cell proliferation ويمنع apoptosis عن طريق تفعيل <b>BCL2</b></td></tr>
+<tr><td><b>EBNA-2</b></td><td>يسوي transactivation لجينات المضيف ومنها <b>cyclin D</b></td></tr></table></div>
+<h3>Helicobacter pylori</h3><ul>
+<li><b>أول bacterium</b> تصنّف كـ carcinogen.</li>
+<li>مرتبطة بـ <b>gastric adenocarcinoma</b> و<b>gastric lymphoma</b>.</li>
+<li><b>Lymphoma:</b> تتكون H. pylori-reactive <b>T cells</b> ← تسبب <b>B-cell proliferation</b>. بوقت مبكر، القضاء على H. pylori "يشافي" الـ lymphoma لأن يشيل الـ <b>antigenic stimulus للـ T cells</b>.</li>
+<li><b>Adenocarcinoma:</b> زيادة epithelial proliferation بخلفية chronic inflammation، وبيها genotoxic agents مثل <b>reactive oxygen species</b>.</li></ul>
+<div class="key"><strong>التسلسل:</strong> chronic gastritis ← gastric <b>atrophy</b> ← <b>intestinal metaplasia</b> ← <b>dysplasia</b> ← cancer</div>`,
+q:[{s:'Which EBV-associated tumor is NOT a B-cell tumor?',o:['Burkitt lymphoma','Hodgkin lymphoma (subset)','Nasopharyngeal carcinoma','Lymphoma in AIDS patients'],a:2,e:'كل أورام EBV هي B-cell ما عدا nasopharyngeal carcinoma (هو carcinoma يعني epithelial).'},
+ {s:'The EBV-encoded gene that acts as an oncogene and prevents apoptosis by activating BCL2 is:',o:['EBNA-2','LMP-1','E7','E6'],a:1,e:'LMP-1 ← proliferation + يمنع apoptosis بتفعيل BCL2. أما EBNA-2 ← cyclin D. (E6/E7 للـ HPV.)'}],
+sum:`<ul><li>EBV: Burkitt · immunosuppressed B-cell lymphoma · Hodgkin · <b>NPC (الوحيد مو B-cell)</b></li><li><b>LMP-1 ← BCL2</b> · <b>EBNA-2 ← cyclin D</b></li><li>H. pylori = أول bacterium carcinogen ← adenocarcinoma + lymphoma</li><li>Lymphoma: T cells ← B cells، والـ eradication المبكر يشافيه</li><li>Gastritis ← atrophy ← intestinal metaplasia ← dysplasia ← cancer</li></ul>`,
+x:{s:'Early in the course of H. pylori–associated gastric lymphoma, eradication of H. pylori "cures" the lymphoma because it:',o:['Restores p53 function','Removes the antigenic stimulus for T cells','Reduces reactive oxygen species in the epithelium','Reverses intestinal metaplasia'],a:1,e:'H. pylori تحفز T cells اللي تحفز B cells. لما نشيل البكتيريا ينشال الـ antigenic stimulus للـ T cells.'}},
+
+{id:'13-4',L:13,t:'Environmental factors + Acquired predisposing conditions',
+ex:`<p>العوامل البيئية هي الـ <b>dominant risk factors</b> لهواية سرطانات شائعة ← يعني نسبة عالية منها <b>potentially preventable</b>. الاختلاف الجغرافي بالوفيات سببه الرئيسي اختلاف التعرض البيئي:</p>
+<ul><li><b>Breast cancer</b>: وفياته أعلى <b>4–5 مرات</b> بـ US و Europe من Japan.</li>
+<li><b>Stomach carcinoma</b>: أعلى <b>~7 مرات</b> بـ <b>Japan</b> من US.</li>
+<li><b>Liver cell carcinoma</b>: قليل بـ US، بس هو <b>most lethal cancer</b> بهواية شعوب أفريقية.</li></ul>
+<div class="scroll"><table><tr><th>العامل</th><th>السرطانات</th></tr>
+<tr><td><b>Diet</b> (obesity)</td><td>زيادة <b>متوسطة (modest)</b> بخطر سرطانات متعددة</td></tr>
+<tr><td><b>Smoking</b></td><td>mouth, pharynx, larynx, esophagus, pancreas, bladder، والأهم <b>lung</b> (<b>90%</b> من وفيات lung cancer)</td></tr>
+<tr><td><b>Alcohol</b></td><td>oropharynx, larynx, esophagus, <b>liver</b></td></tr>
+<tr><td><b>Reproductive history</b></td><td>estrogen مدى الحياة خصوصاً <b>unopposed by progesterone</b> ← <b>endometrium</b> و<b>breast</b></td></tr>
+<tr><td><b>Infectious agents</b></td><td>تقريباً <b>15%</b> من السرطانات عالمياً</td></tr></table></div>
+<p>الخطر يتعدل بالتفاعل بين التعرض البيئي والـ <b>genetic variants</b>.</p>
+<h3>Acquired predisposing conditions</h3>
+<p><b>Precursor lesions</b> = اضطرابات <b>موضعية</b> بالـ epithelial differentiation مرتبطة بخطر أعلى للـ carcinoma. الحالات تشمل: <b>chronic inflammation</b>، <b>immunodeficiency</b>، و<b>precursor lesions</b> (تنتج من chronic inflammation أو hormonal disturbances أو spontaneous).</p>
+<div class="scroll"><table><tr><th>A. Non-neoplastic</th><th>B. Benign neoplasms</th></tr>
+<tr><td><ul><li>Chronic <b>ulcerative colitis</b></li><li>Chronic <b>atrophic gastritis</b></li><li>Chronic viral <b>hepatitis B & C</b></li><li>Cutaneous <b>actinic keratosis</b></li><li><b>Leukoplakia</b> (oral cavity, vulva, penis) ← SCC</li><li>Squamous metaplasia & dysplasia of <b>bronchial mucosa</b> بالمدخنين ← lung ca</li><li><b>Endometrial hyperplasia</b> & dysplasia (unopposed estrogen) ← endometrial ca</li></ul></td>
+<td><ul><li><b>Villous adenoma</b> of colon ← خطر عالي لـ colorectal carcinoma</li><li>
