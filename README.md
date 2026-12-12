@@ -16,6 +16,12 @@ npm run preview    # serve the production build
 The build is fully static (`base: './'`), so `dist/` can be hosted anywhere or
 opened from a sub-path. Progress is stored in the browser's `localStorage`.
 
+### GitHub Pages
+
+`.github/workflows/deploy.yml` builds the app and deploys it to GitHub Pages on
+every push to `main` (or manually from the Actions tab). One-time setup: in the
+repository's **Settings → Pages**, set **Source** to **GitHub Actions**.
+
 ## Features
 
 | Area | What it does |
