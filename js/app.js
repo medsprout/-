@@ -1,12 +1,12 @@
 // UI layer: routing, rendering and event handling. Lecture content shown here
 // always comes from the user's uploaded PDFs (stored in IndexedDB).
 
-import { lectureStore, aiCache, settingsStore, storageEstimate } from './storage.js';
+import { lectureStore, aiCache, settingsStore, storageEstimate, persistence } from './storage.js';
 import { processPdfFile, PdfReadError } from './pdf-processor.js';
 import { StudyState, STAGES } from './study-state.js';
 import { buildTermPool, focusedView, memorization, highlightTerms } from './content-engine.js';
 import { questionsFor, ensureQuizState, submitAnswer, retryMistake, openMistakes, sectionQuizSummary } from './quiz-engine.js';
-import { MODELS, testConnection, explainSection, generateQuestions, memorizeSection } from './ai-client.js';
+import { MODELS, testConnection, explainSection, generateQuestions, memorizeSection, detectHost, host, activeProvider } from './ai-client.js';
 import { escapeHtml as esc, escapeRegExp } from './util.js';
 
 const app = {
@@ -26,7 +26,8 @@ const view = document.getElementById('view');
 
 /* ---------------- helpers ---------------- */
 
-function aiReady() { return !!(app.settings.apiKey && app.settings.aiVerified); }
+function aiReady() { return !!activeProvider(app.settings); }
+const inClaudeViewer = (() => { try { return !!(window.claude && typeof window.claude.use === 'function'); } catch { return false; } })();
 
 function poolFor(lecture) {
   if (!app.pools.has(lecture.id)) app.pools.set(lecture.id, buildTermPool(lecture));
@@ -34,6 +35,37 @@ function poolFor(lecture) {
 }
 
 function lectureById(id) { return app.lectures.find(l => l.id === id); }
+
+/** In-page replacement for confirm()/prompt() (those are blocked in some embeds). */
+function ask({ title, message = '', input = null, ok = 'موافق', danger = false }) {
+  return new Promise(resolve => {
+    const dlg = document.createElement('div');
+    dlg.className = 'modal-backdrop';
+    dlg.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="m-title">
+      <h2 id="m-title">${esc(title)}</h2>
+      ${message ? `<p dir="auto">${esc(message)}</p>` : ''}
+      ${input !== null ? `<input type="text" id="m-input" dir="auto" value="${esc(input)}">` : ''}
+      <div class="form-actions"><button class="btn ${danger ? 'danger-solid' : 'primary'}" data-m="ok">${esc(ok)}</button>
+      <button class="btn ghost" data-m="cancel">إلغاء</button></div></div>`;
+    const prevFocus = document.activeElement;
+    const cancelVal = input !== null ? null : false;
+    const okVal = () => (input !== null ? dlg.querySelector('#m-input').value : true);
+    const onKey = e => {
+      if (e.key === 'Escape') { e.stopPropagation(); close(cancelVal); }
+      else if (e.key === 'Enter') { e.stopPropagation(); e.preventDefault(); close(okVal()); }
+    };
+    const close = val => { dlg.remove(); document.removeEventListener('keydown', onKey, true); prevFocus?.focus?.(); resolve(val); };
+    dlg.addEventListener('click', e => {
+      e.stopPropagation();
+      const b = e.target.closest('[data-m]');
+      if (e.target === dlg || b?.dataset.m === 'cancel') close(cancelVal);
+      else if (b?.dataset.m === 'ok') close(okVal());
+    });
+    document.addEventListener('keydown', onKey, true);
+    document.body.appendChild(dlg);
+    (dlg.querySelector('#m-input') || dlg.querySelector('[data-m=ok]')).focus();
+  });
+}
 
 function toast(msg, kind = 'info', ms = 3500) {
   const host = document.getElementById('toasts');
@@ -56,10 +88,24 @@ function navigate(hash) {
   else location.hash = hash;
 }
 
+// Plain #name routes (letters, digits, hyphens) so links also work when the
+// app is embedded in hosts that only pass simple hashes:
+//   (none)/#home dashboard · #study-<lectureId>-<index> · #mistakes[-<lectureId>] · #ai-setup
 function route() {
-  const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
-  return { name: parts[0] || 'dashboard', args: parts.slice(1) };
+  const h = location.hash.replace(/^#\/?/, '');
+  const parts = h.split('-').filter(Boolean);
+  if (parts[0] === 'study') return { name: 'study', args: [parts[1], parts[2]] };
+  if (parts[0] === 'mistakes') return { name: 'mistakes', args: parts[1] ? [parts[1]] : [] };
+  if (h === 'ai-setup') return { name: 'settings', args: [] };
+  return { name: 'dashboard', args: [] };
 }
+
+const H = {
+  home: '#home',
+  study: (id, i) => `#study-${id}-${i}`,
+  mistakes: id => (id ? `#mistakes-${id}` : '#mistakes'),
+  settings: '#ai-setup',
+};
 
 function ltr(html) { return `<span dir="ltr" class="ltr">${html}</span>`; }
 
@@ -78,12 +124,16 @@ function renderHeader() {
   const link = (hash, name, label, extra = '') =>
     `<a href="${hash}" class="nav-link ${r === name ? 'active' : ''}" ${r === name ? 'aria-current="page"' : ''}>${label}${extra}</a>`;
   document.getElementById('nav').innerHTML = [
-    link('#/', 'dashboard', 'لوحة الدراسة'),
-    link('#/mistakes', 'mistakes', 'مراجعة الأخطاء', open ? ` <span class="badge">${open}</span>` : ''),
-    link('#/settings', 'settings', 'الإعدادات'),
+    link(H.home, 'dashboard', 'لوحة الدراسة'),
+    link(H.mistakes(), 'mistakes', 'مراجعة الأخطاء', open ? ` <span class="badge">${open}</span>` : ''),
+    link(H.settings, 'settings', 'الإعدادات و AI'),
   ].join('');
   const pill = document.getElementById('ai-pill');
-  if (aiReady()) {
+  if (activeProvider(app.settings) === 'host') {
+    pill.className = 'ai-pill on';
+    pill.textContent = 'AI متاح (Claude)';
+    pill.title = 'يُستخدم Claude من حسابك على claude.ai عند الضغط على أزرار التوليد';
+  } else if (aiReady()) {
     pill.className = 'ai-pill on';
     pill.textContent = 'AI متصل';
     pill.title = `متصل بنموذج ${app.settings.model}`;
@@ -128,7 +178,7 @@ function renderDashboard() {
           <button class="btn primary lg" data-action="continue" ${target ? '' : 'disabled'}>
             ${target ? 'متابعة المراجعة (Continue Review)' : (lectures.length ? 'اكتملت جميع الأقسام 🎉' : 'ارفع محاضرة للبدء')}
           </button>
-          <a class="btn" href="#/mistakes">مراجعة الأخطاء <span class="badge">${open}</span></a>
+          <a class="btn" href="${H.mistakes()}">مراجعة الأخطاء <span class="badge">${open}</span></a>
         </div>
       </div>
       <div class="hero-stats">
@@ -142,6 +192,7 @@ function renderDashboard() {
       </div>
     </section>
 
+    ${persistence.indexedDb ? '' : `<div class="notice" role="alert"><strong>التخزين الدائم غير متاح في هذا المتصفح/العرض.</strong> ستعمل المحاضرات المرفوعة الآن، لكنها ستُفقد عند إغلاق الصفحة وتحتاج لإعادة رفعها.</div>`}
     <section class="card">
       <h2>رفع ملفات PDF</h2>
       <label class="dropzone" id="dropzone" tabindex="0">
@@ -178,7 +229,7 @@ function renderLectureCard(l) {
     const sp = lp?.sections[s.id];
     const status = sp?.completed ? 'done' : (lp?.currentSection === i ? 'current' : 'todo');
     const icon = status === 'done' ? '✓' : status === 'current' ? '●' : '○';
-    return `<li class="sec-item ${status}"><a href="#/study/${encodeURIComponent(l.id)}/${i}"><span class="sec-icon">${icon}</span>${ltr(esc(s.title))}</a></li>`;
+    return `<li class="sec-item ${status}"><a href="${H.study(l.id, i)}"><span class="sec-icon">${icon}</span>${ltr(esc(s.title))}</a></li>`;
   }).join('');
   return `
     <article class="card lecture-card">
@@ -262,7 +313,7 @@ async function handleFiles(files) {
 async function renderStudy(lectureId, sectionArg, token) {
   const lecture = lectureById(lectureId);
   if (!lecture) {
-    view.innerHTML = `<div class="card empty"><p>المحاضرة غير موجودة (ربما حُذفت).</p><a class="btn" href="#/">العودة للوحة</a></div>`;
+    view.innerHTML = `<div class="card empty"><p>المحاضرة غير موجودة (ربما حُذفت).</p><a class="btn" href="${H.home}">العودة للوحة</a></div>`;
     return;
   }
   const lp = app.state.syncLecture(lecture);
@@ -287,7 +338,7 @@ async function renderStudy(lectureId, sectionArg, token) {
     const ss = lp.sections[s.id];
     const st = ss.completed ? 'done' : i === idx ? 'current' : 'todo';
     return `<li class="sec-item ${st} ${i === idx ? 'active' : ''}">
-      <a href="#/study/${encodeURIComponent(lecture.id)}/${i}" ${i === idx ? 'aria-current="true"' : ''}>
+      <a href="${H.study(lecture.id, i)}" ${i === idx ? 'aria-current="true"' : ''}>
         <span class="sec-icon">${ss.completed ? '✓' : i === idx ? '●' : '○'}</span>
         <span class="sec-title">${ltr(esc(s.title))}</span>
         ${!ss.completed && (ss.maxStage || 1) > 1 ? `<span class="sec-stage">م${ss.stage}</span>` : ''}
@@ -314,7 +365,7 @@ async function renderStudy(lectureId, sectionArg, token) {
   view.innerHTML = `
     <div class="study">
       <aside class="study-side card">
-        <a href="#/" class="back">→ لوحة الدراسة</a>
+        <a href="${H.home}" class="back">→ لوحة الدراسة</a>
         <h2 dir="auto" class="side-title">${esc(lecture.name)}</h2>
         ${bar(p.percent, 'تقدم المحاضرة')}
         <p class="small muted">${p.completed}/${p.total} أقسام مكتملة · ${p.percent}%</p>
@@ -353,11 +404,13 @@ async function renderStudy(lectureId, sectionArg, token) {
 }
 
 function aiNotice() {
+  if (inClaudeViewer && !host.checked) return `<div class="notice"><span class="spinner"></span> جارٍ التحقق من توفر Claude لهذه الصفحة… يُعرض النص الأصلي أدناه.</div>`;
+  if (host.declined) return `<div class="notice"><strong>لم يُسمح باستخدام Claude لهذه الصفحة،</strong> لذلك لا يتوفر الشرح العربي المولّد. يُعرض أدناه نص المحاضرة الأصلي مع إبراز المصطلحات والنقاط المهمة. أعد تحميل الصفحة واختر «السماح» إذا أردت تفعيله.</div>`;
   return `<div class="notice">
     <strong>الشرح العربي المبسّط غير متاح حالياً.</strong>
     توليد شرح بالعربية يتطلب ربط نموذج ذكاء اصطناعي (Claude API) بمفتاحك الخاص، وهو غير مربوط الآن.
     لذلك يعرض التطبيق أدناه <strong>نص المحاضرة الأصلي كما هو</strong>، منظماً في نقاط، مع إبراز المصطلحات وتعليم النقاط عالية الأهمية (★) آلياً.
-    <a href="#/settings">ربط AI من الإعدادات</a>
+    <a href="${H.settings}">ربط AI من الإعدادات</a>
   </div>`;
 }
 
@@ -555,7 +608,7 @@ function stageComplete(ctx) {
           ? `<button class="btn ghost" data-action="uncomplete">إلغاء علامة الإكمال</button>`
           : `<button class="btn primary" data-action="complete">تعليم القسم كمكتمل ✓</button>`}
         <button class="btn ${sp.completed ? 'primary' : ''}" data-action="next">${isLast ? 'إنهاء المحاضرة' : 'القسم التالي ←'}</button>
-        ${sum.answered > sum.correct ? `<a class="btn ghost" href="#/mistakes/${encodeURIComponent(lecture.id)}">مراجعة أخطاء هذه المحاضرة</a>` : ''}
+        ${sum.answered > sum.correct ? `<a class="btn ghost" href="${H.mistakes(lecture.id)}">مراجعة أخطاء هذه المحاضرة</a>` : ''}
       </div>
     </div>`;
 }
@@ -618,7 +671,7 @@ function renderMistakes(lectureFilter) {
         </li>`).join('')}</ul>` : '<p class="muted">لا توجد أخطاء مفتوحة. 👏</p>'}
     </section>`;
   const sel = document.getElementById('mistake-filter');
-  sel.addEventListener('change', () => { app.review = null; navigate(sel.value ? `#/mistakes/${encodeURIComponent(sel.value)}` : '#/mistakes'); });
+  sel.addEventListener('change', () => { app.review = null; navigate(H.mistakes(sel.value)); });
 }
 
 /* ---------------- settings view ---------------- */
@@ -630,12 +683,17 @@ async function renderSettings() {
     <section class="card">
       <h1>الإعدادات</h1>
       <h2>الذكاء الاصطناعي (اختياري)</h2>
+      ${inClaudeViewer ? `<div class="ai-block">
+        <h3>Claude من حسابك على claude.ai</h3>
+        <p>${!host.checked ? '<span class="spinner"></span> جارٍ التحقق…' : host.declined ? 'لم يُسمح باستخدامه في هذه الجلسة. أعد تحميل الصفحة واضغط زر توليد، ثم اختر «السماح».' : host.sample ? '<span class="ok-text">✓ متاح.</span> لا تحتاج مفتاح API: عند الضغط على أي زر «توليد» ستُسأل مرة واحدة للسماح، ويُحتسب الاستخدام من حسابك على Claude.' : 'غير متاح في هذا العرض.'}</p>
+      </div>` : ''}
       <div class="notice">
         <p><strong>ما الذي يعمل بدون AI؟</strong> كل شيء ما عدا الشرح العربي المولّد: رفع واستخراج PDF، تقسيم المحاضرة، عرض النص الأصلي مع إبراز المصطلحات والنقاط المهمة، أسئلة MCQ مستخرجة من جمل المحاضرة (إكمال الفراغ وتصنيف النقاط)، ملخص الحفظ من جمل المحاضرة، تتبع التقدم، ومراجعة الأخطاء.</p>
         <p><strong>ما الذي يتطلب AI؟</strong> الشرح المبسّط بالعربية، جداول المقارنة المكتوبة، أسئلة MCQ مع شرح عربي، وملخص الحفظ بالعربية. تُرسل نصوص القسم الحالي فقط إلى Anthropic عند الضغط على زر التوليد، ويُطلب من النموذج الالتزام بنص القسم حصراً، ويُستبعد أي سؤال لا يُعثر على جملته المصدر في النص.</p>
-        <p class="small">المفتاح يُستخدم مباشرة من متصفحك (يدفع حسابك تكلفة الاستخدام). لا تستخدم هذا على جهاز مشترك. افتراضياً يُحفظ المفتاح لهذه الجلسة فقط.</p>
+        <p class="small">${inClaudeViewer ? 'داخل claude.ai: يُرسل نص القسم إلى Claude عبر حسابك عند الضغط على زر التوليد فقط.' : ''} عند الاستضافة الخاصة: المفتاح يُستخدم مباشرة من متصفحك (يدفع حسابك تكلفة الاستخدام). لا تستخدم هذا على جهاز مشترك. افتراضياً يُحفظ المفتاح لهذه الجلسة فقط.</p>
       </div>
-      <form id="ai-form" class="form" autocomplete="off">
+      ${inClaudeViewer ? '<p class="small muted">داخل claude.ai لا يمكن للصفحة الاتصال بخوادم خارجية، لذا يُستخدم Claude من حسابك بدلاً من مفتاح API. خيار المفتاح أدناه مخصص لتشغيل التطبيق على استضافتك الخاصة.</p>' : ''}
+      <form id="ai-form" class="form" autocomplete="off" ${inClaudeViewer ? 'hidden' : ''}>
         <label>مفتاح Anthropic API
           <input type="password" id="api-key" dir="ltr" placeholder="sk-ant-..." value="${esc(s.apiKey || '')}">
         </label>
@@ -734,6 +792,7 @@ async function runAi(kind) {
   } catch (err) {
     app.aiErrors[key] = err.message || String(err);
     if (err.code === 'auth') { app.settings.aiVerified = false; settingsStore.save(app.settings); }
+    if (err.code === 'host_unavailable') toast(err.message, 'warn', 6000);
   } finally {
     delete app.busy[key];
     render();
@@ -745,7 +804,7 @@ function currentStudy() {
   return ctx && route().name === 'study' ? ctx : null;
 }
 
-function goSection(lecture, i) { navigate(`#/study/${encodeURIComponent(lecture.id)}/${i}`); }
+function goSection(lecture, i) { navigate(H.study(lecture.id, i)); }
 
 const actions = {
   continue() {
@@ -760,20 +819,20 @@ const actions = {
   },
   async 'rename-lecture'(d) {
     const l = lectureById(d.id);
-    const name = prompt('الاسم الجديد للمحاضرة:', l.name);
+    const name = await ask({ title: 'إعادة تسمية المحاضرة', input: l.name, ok: 'حفظ' });
     if (name && name.trim()) {
       l.name = name.trim();
       await lectureStore.put(l);
       render();
     }
   },
-  'reset-lecture'(d) {
+  async 'reset-lecture'(d) {
     const l = lectureById(d.id);
-    if (confirm(`تصفير تقدم "${l.name}"؟ ستُحذف الإجابات والأخطاء الخاصة بها.`)) { app.state.resetLecture(l); toast('تم تصفير التقدم'); render(); }
+    if (await ask({ title: 'تصفير التقدم', message: `تصفير تقدم "${l.name}"؟ ستُحذف الإجابات والأخطاء الخاصة بها.`, ok: 'تصفير', danger: true })) { app.state.resetLecture(l); toast('تم تصفير التقدم'); render(); }
   },
   async 'remove-lecture'(d) {
     const l = lectureById(d.id);
-    if (!confirm(`حذف "${l.name}" وكل تقدمها من هذا المتصفح؟`)) return;
+    if (!await ask({ title: 'حذف المحاضرة', message: `حذف "${l.name}" وكل تقدمها من هذا المتصفح؟`, ok: 'حذف', danger: true })) return;
     try {
       await lectureStore.remove(l.id);
       await aiCache.removeByPrefix('explain:' + l.id);
@@ -812,7 +871,7 @@ const actions = {
     } else {
       const p = app.state.lectureProgress(c.lecture);
       toast(p.completed === p.total ? `أنهيت محاضرة "${c.lecture.name}" بالكامل 🎉` : `وصلت لآخر قسم. بقي ${p.remaining} قسم غير مكتمل.`, 'ok', 5000);
-      navigate('#/');
+      navigate(H.home);
     }
   },
   prev() {
@@ -897,22 +956,33 @@ const actions = {
     toast('تم حذف المفتاح');
     render();
   },
-  'export-progress'() {
+  async 'export-progress'() {
+    const filename = `pathology-study-desk-progress-${new Date().toISOString().slice(0, 10)}.json`;
+    if (inClaudeViewer) {
+      try {
+        const dl = await window.claude.use('downloads');
+        if (dl) { await dl.save({ filename, data: app.state.exportJson() }); toast('تم حفظ الملف', 'ok'); return; }
+      } catch (e) {
+        if (e && e.code === 'cancelled') return;
+      }
+      await ask({ title: 'تصدير التقدم', message: 'تعذّر تنزيل الملف هنا. انسخ النص التالي واحفظه:', input: app.state.exportJson(), ok: 'تم' });
+      return;
+    }
     const blob = new Blob([app.state.exportJson()], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `pathology-study-desk-progress-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = filename;
     document.body.appendChild(a);
     a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   },
   async 'clear-ai-cache'() {
-    if (!confirm('مسح كل الشروح والأسئلة المولّدة بالذكاء الاصطناعي؟')) return;
+    if (!await ask({ title: 'مسح محتوى AI', message: 'مسح كل الشروح والأسئلة المولّدة بالذكاء الاصطناعي؟', ok: 'مسح', danger: true })) return;
     await aiCache.clear();
     toast('تم المسح');
   },
-  'reset-progress'() {
-    if (!confirm('تصفير كل التقدم والنتائج والأخطاء؟ ستبقى المحاضرات المرفوعة.')) return;
+  async 'reset-progress'() {
+    if (!await ask({ title: 'تصفير كل التقدم', message: 'تصفير كل التقدم والنتائج والأخطاء؟ ستبقى المحاضرات المرفوعة.', ok: 'تصفير', danger: true })) return;
     app.state.resetAll();
     app.lectures.forEach(l => app.state.syncLecture(l));
     app.state.save();
@@ -920,7 +990,7 @@ const actions = {
     render();
   },
   async 'delete-all'() {
-    if (!confirm('حذف كل المحاضرات والتقدم والإعدادات من هذا المتصفح؟ لا يمكن التراجع.')) return;
+    if (!await ask({ title: 'حذف كل البيانات', message: 'حذف كل المحاضرات والتقدم والإعدادات من هذا المتصفح؟ لا يمكن التراجع.', ok: 'حذف الكل', danger: true })) return;
     await lectureStore.clear();
     await aiCache.clear();
     app.state.resetAll();
@@ -929,7 +999,7 @@ const actions = {
     app.lectures = [];
     app.pools.clear();
     toast('تم حذف كل البيانات');
-    navigate('#/');
+    navigate(H.home);
   },
 };
 
@@ -968,7 +1038,7 @@ async function render() {
     else renderDashboard();
   } catch (err) {
     console.error(err);
-    view.innerHTML = `<div class="card error-card" role="alert"><h2>حدث خطأ</h2><p>${esc(err.message || String(err))}</p><a class="btn" href="#/">العودة للوحة</a></div>`;
+    view.innerHTML = `<div class="card error-card" role="alert"><h2>حدث خطأ</h2><p>${esc(err.message || String(err))}</p><a class="btn" href="${H.home}">العودة للوحة</a></div>`;
   }
 }
 
@@ -988,6 +1058,7 @@ async function init() {
   for (const id of Object.keys(app.state.progress.lectures)) if (!lectureById(id)) delete app.state.progress.lectures[id];
   app.state.save();
   render();
+  if (inClaudeViewer) detectHost().then(() => render());
 }
 
 init();

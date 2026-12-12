@@ -5,6 +5,10 @@ No lecture content ships with the app: every explanation, question and summary i
 
 ## Running
 
+**Hosted on claude.ai:** published as a private artifact (the owner can share it from its page). There, AI uses the viewer's own Claude account (the page asks once for permission), so no API key is needed.
+
+**Self-hosted:**
+
 The app is static HTML + ES modules, so it has to be served over HTTP (opening `index.html` as a `file://` URL will not load the modules or the PDF worker):
 
 ```bash
@@ -29,6 +33,10 @@ It also works as-is on GitHub Pages or any static host.
 | Persistence | Lectures and AI output are kept in IndexedDB, progress and settings in localStorage. Progress can be exported and imported as JSON. |
 
 ## AI (optional) and its limits
+
+There are two ways to get AI:
+1. **Inside claude.ai** (the published artifact): Claude answers through the viewer's own account. No key is needed.
+2. **Self-hosted**: enter an Anthropic API key in Settings (below).
 
 **Without AI the app does not write Arabic explanations.** It shows the lecture's own text, organised and highlighted, and builds its questions and summaries only from sentences in the PDF.
 

@@ -42,7 +42,55 @@ function textOf(response) {
   return response.content.filter(b => b.type === 'text').map(b => b.text).join('');
 }
 
+/* ---- Provider 1: Claude through the claude.ai artifact host (no key needed) ---- */
+
+let hostPromise = null;
+export const host = { sample: null, declined: false, checked: false };
+
+/** Resolves the host's `sample` function when this page runs inside a Claude viewer, else null. */
+export function detectHost() {
+  if (!hostPromise) {
+    hostPromise = (async () => {
+      try {
+        if (!window.claude || typeof window.claude.use !== 'function') return null;
+        const s = await Promise.race([window.claude.use('sample'), new Promise(r => setTimeout(() => r(null), 15000))]);
+        return typeof s === 'function' ? s : null;
+      } catch { return null; }
+    })().then(s => { host.sample = s; host.checked = true; return s; });
+  }
+  return hostPromise;
+}
+
+const HOST_GONE = new Set(['not_granted', 'sampling_disabled', 'not_declared', 'capability_disabled', 'capability_removed']);
+
+async function callHost({ prompt, schema }) {
+  const full = `${SYSTEM}\n\n${prompt}\n\nReply with ONLY one JSON value (no prose, no Markdown) that matches this JSON Schema:\n${JSON.stringify(schema)}`;
+  try {
+    return await host.sample.json(full, { modelTier: 'default' });
+  } catch (e) {
+    const code = e && e.code;
+    if (HOST_GONE.has(code)) { host.declined = true; throw new AiError('لم يُسمح باستخدام Claude لهذه الصفحة. يمكنك السماح به عند الضغط على زر التوليد مرة أخرى بعد إعادة تحميل الصفحة.', 'host_unavailable'); }
+    if (code === 'rate_limited') throw new AiError(e.reason === 'usage_limit' ? 'وصلت إلى حد الاستخدام في حسابك على Claude. حاول لاحقاً.' : 'طلبات كثيرة في وقت قصير. انتظر قليلاً ثم أعد المحاولة.', 'rate_limited');
+    if (code === 'refused') throw new AiError('رفض Claude هذا الطلب.', 'refusal');
+    if (code === 'invalid_json') throw new AiError('أعاد Claude رداً بصيغة غير صالحة. حاول مرة أخرى.', 'bad_json');
+    if (code === 'prompt_too_large') throw new AiError('نص القسم أطول من المسموح.', 'too_large');
+    if (code === 'session_expired') throw new AiError('انتهت جلستك على claude.ai. سجّل الدخول من جديد.', 'session');
+    if (code === 'cancelled') throw new AiError('أُلغي الطلب.', 'cancelled');
+    throw new AiError('تعذّر الحصول على رد من Claude. حاول مرة أخرى.', 'upstream');
+  }
+}
+
+/** Which provider will answer: the claude.ai host if available, else a verified API key, else none. */
+export function activeProvider(settings) {
+  if (host.sample && !host.declined) return 'host';
+  if (settings.apiKey && settings.aiVerified) return 'key';
+  return null;
+}
+
+/* ---- Provider 2: the user's own Anthropic API key (standalone hosting) ---- */
+
 async function call(settings, { prompt, schema, maxTokens = 16000 }) {
+  if (activeProvider(settings) === 'host') return callHost({ prompt, schema });
   const Anthropic = await sdk();
   const c = await client(settings);
   const params = {
@@ -124,7 +172,13 @@ Task: produce a focused explanation of THIS section only.
 - "table": set useful=true only if the text itself contrasts two or more items (types, categories, mechanisms). Headers and cells may mix Arabic and the lecture's English terms; every cell must be supported by the text. If not useful, useful=false and empty arrays.
 - "high_yield": 2-6 exam-relevant facts in Arabic (with English terms), each directly stated in the text.`;
   const out = await call(settings, { prompt, schema: EXPLAIN_SCHEMA });
-  return { ...out, model: settings.model, at: Date.now() };
+  const t = out && out.table && typeof out.table === 'object' ? out.table : {};
+  return {
+    points: arr(out?.points).filter(p => p && typeof p === 'object').map(p => ({ heading: str(p.heading), explanation: str(p.explanation) })),
+    table: { useful: !!t.useful, title: str(t.title), headers: arr(t.headers).map(str), rows: arr(t.rows).map(r => arr(r).map(str)) },
+    high_yield: arr(out?.high_yield).map(str),
+    model: modelLabel(settings), at: Date.now(),
+  };
 }
 
 const MCQ_SCHEMA = {
@@ -154,7 +208,10 @@ Task: write 5 single-best-answer MCQs testing high-yield facts from THIS section
   const hay = normalizeForMatch(section.text);
   const valid = [];
   let rejected = 0;
-  for (const q of out.questions || []) {
+  for (const q of arr(out?.questions)) {
+    if (!q || typeof q !== 'object') { rejected++; continue; }
+    q.options = arr(q.options).map(str);
+    q.stem = str(q.stem); q.source_quote = str(q.source_quote); q.explanation = str(q.explanation);
     const ok = Array.isArray(q.options) && q.options.length === 4 && Number.isInteger(q.correct_index) &&
       q.correct_index >= 0 && q.correct_index < 4 && q.stem && q.source_quote &&
       quoteFound(hay, q.source_quote) && new Set(q.options.map(o => o.trim().toLowerCase())).size === 4;
@@ -165,7 +222,7 @@ Task: write 5 single-best-answer MCQs testing high-yield facts from THIS section
       correctIndex: q.correct_index, explanation: q.explanation, sourceQuote: q.source_quote, page: null,
     });
   }
-  return { questions: valid, rejected, model: settings.model, at: Date.now() };
+  return { questions: valid, rejected, model: modelLabel(settings), at: Date.now() };
 }
 
 function quoteFound(normalizedHay, quote) {
@@ -196,5 +253,14 @@ Task: build a memorization sheet for THIS section only.
 - "associations": pairs the text explicitly links (e.g. agent -> tumour, gene -> function). "a" and "b" in English as written; "note" = short Arabic hint. Empty if none.
 - "confusions": pairs of items in the text that students commonly mix up, with the difference in Arabic as stated by the text. Empty if the text gives no basis.`;
   const out = await call(settings, { prompt, schema: MEMO_SCHEMA });
-  return { ...out, model: settings.model, at: Date.now() };
+  return {
+    summary: arr(out?.summary).map(str),
+    associations: arr(out?.associations).filter(x => x && typeof x === 'object').map(x => ({ a: str(x.a), b: str(x.b), note: str(x.note) })),
+    confusions: arr(out?.confusions).filter(x => x && typeof x === 'object').map(x => ({ a: str(x.a), b: str(x.b), difference: str(x.difference) })),
+    model: modelLabel(settings), at: Date.now(),
+  };
 }
+
+function arr(v) { return Array.isArray(v) ? v : []; }
+function str(v) { return v == null ? '' : String(v); }
+function modelLabel(settings) { return activeProvider(settings) === 'host' ? 'Claude (claude.ai)' : settings.model; }

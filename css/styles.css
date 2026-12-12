@@ -270,3 +270,8 @@ textarea:focus, input:focus, select:focus { outline: 2px solid var(--primary); o
   .study-nav .nav-status { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } html { scroll-behavior: auto; } }
+
+.modal-backdrop { position: fixed; inset: 0; background: rgba(10, 15, 30, .45); display: grid; place-items: center; z-index: 60; padding: 16px; }
+.modal { background: var(--surface); color: var(--text); border-radius: var(--radius); padding: 20px; width: min(440px, 100%); box-shadow: var(--shadow); display: grid; gap: 12px; }
+.modal h2, .modal p { margin: 0; }
+.btn.danger-solid { background: var(--bad); border-color: var(--bad); color: #fff; }

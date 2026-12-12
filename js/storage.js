@@ -13,11 +13,14 @@ let dbPromise = null;
 function openDb() {
   if (dbPromise) return dbPromise;
   dbPromise = new Promise((resolve, reject) => {
-    if (!('indexedDB' in window)) {
+    let ok = false;
+    try { ok = 'indexedDB' in window && !!window.indexedDB; } catch { ok = false; }
+    if (!ok) {
       reject(new Error('IndexedDB is not available in this browser.'));
       return;
     }
-    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    let req;
+    try { req = indexedDB.open(DB_NAME, DB_VERSION); } catch (e) { reject(e); return; }
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains('lectures')) db.createObjectStore('lectures', { keyPath: 'id' });
@@ -29,7 +32,32 @@ function openDb() {
   return dbPromise;
 }
 
-function tx(storeName, mode, fn) {
+// If IndexedDB is unavailable (private mode, sandboxed frames), keep data in
+// memory for this visit and report it so the UI can warn.
+export const persistence = { indexedDb: true, local: true };
+const memory = { lectures: new Map(), aiCache: new Map() };
+const keyOf = { lectures: 'id', aiCache: 'key' };
+
+function memTx(storeName, mode, fn) {
+  const m = memory[storeName];
+  const store = {
+    getAll: () => ({ result: [...m.values()] }),
+    get: k => ({ result: m.get(k) }),
+    put: v => { m.set(v[keyOf[storeName]], v); return {}; },
+    delete: k => { m.delete(k); return {}; },
+    clear: () => { m.clear(); return {}; },
+  };
+  return Promise.resolve(fn(store)?.result);
+}
+
+async function tx(storeName, mode, fn) {
+  if (persistence.indexedDb) {
+    try { await openDb(); } catch (err) { persistence.indexedDb = false; console.warn('IndexedDB unavailable, keeping data in memory', err); }
+  }
+  return persistence.indexedDb ? txReal(storeName, mode, fn) : memTx(storeName, mode, fn);
+}
+
+function txReal(storeName, mode, fn) {
   return openDb().then(db => new Promise((resolve, reject) => {
     const t = db.transaction(storeName, mode);
     const store = t.objectStore(storeName);
@@ -54,6 +82,7 @@ export const aiCache = {
   get: key => tx('aiCache', 'readonly', s => s.get(key)).then(r => (r ? r.value : null)),
   put: (key, value) => tx('aiCache', 'readwrite', s => s.put({ key, value, at: Date.now() })),
   async removeByPrefix(prefix) {
+    if (!persistence.indexedDb) { for (const k of [...memory.aiCache.keys()]) if (k.startsWith(prefix)) memory.aiCache.delete(k); return; }
     const db = await openDb();
     return new Promise((resolve, reject) => {
       const t = db.transaction('aiCache', 'readwrite');
@@ -85,15 +114,25 @@ function writeJson(key, value) {
     localStorage.setItem(key, JSON.stringify(value));
     return true;
   } catch (e) {
-    console.error('localStorage write failed', e);
+    persistence.local = false;
+    console.warn('localStorage write failed', e);
     return false;
   }
+}
+
+function session(op, key, value) {
+  try {
+    if (op === 'get') return sessionStorage.getItem(key);
+    if (op === 'set') sessionStorage.setItem(key, value);
+    else sessionStorage.removeItem(key);
+  } catch { /* unavailable */ }
+  return null;
 }
 
 export const progressStore = {
   load: () => readJson(PROGRESS_KEY, null),
   save: p => writeJson(PROGRESS_KEY, p),
-  clear: () => localStorage.removeItem(PROGRESS_KEY),
+  clear: () => { try { localStorage.removeItem(PROGRESS_KEY); } catch { /* ignore */ } },
 };
 
 const DEFAULT_SETTINGS = { model: 'claude-opus-5-5', rememberKey: false, aiVerified: false };
@@ -103,23 +142,23 @@ export const settingsStore = {
     const s = { ...DEFAULT_SETTINGS, ...readJson(SETTINGS_KEY, {}) };
     // The key lives in localStorage only when the user opted in; otherwise it
     // lasts for this browser tab session.
-    s.apiKey = s.rememberKey ? (s.apiKey || '') : (sessionStorage.getItem(SESSION_KEY_SLOT) || '');
+    s.apiKey = s.rememberKey ? (s.apiKey || '') : (session('get', SESSION_KEY_SLOT) || '');
     return s;
   },
   save(s) {
     const copy = { ...s };
     if (!s.rememberKey) {
-      if (s.apiKey) sessionStorage.setItem(SESSION_KEY_SLOT, s.apiKey);
-      else sessionStorage.removeItem(SESSION_KEY_SLOT);
+      if (s.apiKey) session('set', SESSION_KEY_SLOT, s.apiKey);
+      else session('remove', SESSION_KEY_SLOT);
       delete copy.apiKey;
     } else {
-      sessionStorage.removeItem(SESSION_KEY_SLOT);
+      session('remove', SESSION_KEY_SLOT);
     }
     writeJson(SETTINGS_KEY, copy);
   },
   clear() {
-    localStorage.removeItem(SETTINGS_KEY);
-    sessionStorage.removeItem(SESSION_KEY_SLOT);
+    try { localStorage.removeItem(SETTINGS_KEY); } catch { /* ignore */ }
+    session('remove', SESSION_KEY_SLOT);
   },
 };
 
